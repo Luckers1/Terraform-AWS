@@ -1,60 +1,61 @@
 # Terraform + Ansible — AWS Homelab DevOps
 
-Projeto de estudo DevOps que provisiona uma stack web completa na AWS com Terraform e a configura automaticamente com Ansible.
+A hands-on DevOps lab that provisions a web infrastructure stack on Amazon Web Services (AWS) using Terraform and configures the compute instance with Ansible. It explores Infrastructure as Code (IaC), networking, managed databases, object storage, and configuration management.
 
-## Arquitetura
+## Architecture
 
-```
+```text
 AWS (us-east-1)
 └── VPC (10.0.0.0/16)
-    ├── Subnet Pública (10.0.1.0/24) — AZ: us-east-1a
-    │   ├── EC2 Ubuntu 22.04 (t3.micro)
+    ├── Public subnet (10.0.1.0/24) — us-east-1a
+    │   ├── Ubuntu 22.04 EC2 instance (t3.micro)
     │   └── Internet Gateway
-    ├── Subnet Privada A (10.0.2.0/24) — AZ: us-east-1a
-    │   └── RDS PostgreSQL 16 (db.t3.micro)
-    ├── Subnet Privada B (10.0.3.0/24) — AZ: us-east-1b
-    │   └── RDS Subnet Group (multi-AZ obrigatório)
-    ├── Security Group: ec2-web-sg   → porta 22 (SSH) + 80 (HTTP)
-    ├── Security Group: rds-postgres-sg → porta 5432 (apenas da EC2)
-    └── S3 Bucket (privado, versionado)
+    ├── Private subnet A (10.0.2.0/24) — us-east-1a
+    ├── Private subnet B (10.0.3.0/24) — us-east-1b
+    │   └── RDS DB subnet group (spanning two availability zones)
+    ├── RDS PostgreSQL 16 (db.t3.micro, private access)
+    ├── EC2 security group — SSH (22) and HTTP (80)
+    ├── RDS security group — PostgreSQL (5432) from EC2 only
+    └── S3 bucket (private, versioned)
 ```
 
-Após o provisionamento, o Ansible configura a EC2 com:
+The database subnet group spans two availability zones; this does not imply a Multi-AZ database deployment.
 
-| Role | O que faz |
-|---|---|
-| `common` | Atualiza pacotes e instala ferramentas essenciais + AWS CLI |
-| `docker` | Instala Docker CE e adiciona o usuário ao grupo docker |
-| `nginx` | Instala Nginx e cria página de boas-vindas |
-| `s3_notify` | Gera log de deploy e envia para o S3 bucket |
+After provisioning, Ansible configures the EC2 instance using these roles:
 
-## Pré-requisitos
+| Role | Purpose |
+| --- | --- |
+| `common` | Update packages and install essential tools and AWS CLI. |
+| `docker` | Install Docker CE and add the user to the docker group. |
+| `nginx` | Install Nginx and create a welcome page. |
+| `s3_notify` | Generate a deployment log and upload it to S3. |
+
+## Prerequisites
 
 - [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.0
 - [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/) >= 2.12
-- [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html) configurado (`aws configure`)
-- Par de chaves SSH gerado em `~/.ssh/id_rsa` e `~/.ssh/id_rsa.pub`
-- Conta AWS com permissões para EC2, VPC, S3 e RDS
+- [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), authenticated for the target account (e.g. `aws configure` or an appropriate profile).
+- An SSH key pair (`~/.ssh/id_rsa` and `~/.ssh/id_rsa.pub` by default).
+- An AWS account with appropriate EC2, VPC, S3 and RDS permissions.
 
-## Como usar
+## Getting started
 
-### 1. Clone o repositório
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/Luckers1/Terraform-AWS.git
 cd Terraform-AWS
 ```
 
-### 2. Configure as variáveis do Terraform
+### 2. Configure Terraform variables
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edite terraform.tfvars com seus valores (região, nome do bucket, senha do banco)
 ```
 
-> ⚠️ O nome do S3 bucket deve ser **globalmente único** na AWS.
+Edit the local variables file (region, bucket name, database password and other settings). The S3 bucket name must be globally unique. Never commit credentials or real environment configuration.
 
-### 3. Provisione a infraestrutura
+### 3. Review and provision AWS resources
 
 ```bash
 terraform init
@@ -62,68 +63,68 @@ terraform plan
 terraform apply
 ```
 
-Os outputs exibirão o IP público da EC2, o endpoint do RDS e o nome do bucket S3.
+Review the plan before applying it; resources can incur charges. The outputs include the EC2 public IP, the RDS endpoint and the S3 bucket name. Allow time for RDS provisioning to complete.
 
-> ⏱️ O RDS demora cerca de 5-10 minutos para ficar disponível.
-
-### 4. Configure o inventário do Ansible
+### 4. Configure the Ansible inventory
 
 ```bash
 cp ansible/inventory.ini.example ansible/inventory.ini
-# Substitua <IP_PUBLICO_EC2> pelo IP exibido no output do Terraform
 ```
 
-### 5. Execute o playbook Ansible
+Replace the placeholder IP with the EC2 public IP from Terraform and verify SSH access.
+
+### 5. Run Ansible
 
 ```bash
 cd ansible
 ansible-playbook -i inventory.ini playbook.yml
 ```
 
-### 6. Destrua os recursos ao terminar
+Ensure the deployment log upload has the required AWS permissions.
+
+### 6. Clean up
 
 ```bash
 cd ..
 terraform destroy
 ```
 
-> ⚠️ Lembre-se de destruir os recursos para evitar cobranças inesperadas na AWS.
+Review the destruction plan, confirm only if you no longer need the resources, and check for retained database or bucket data and remaining billable resources.
 
-## Estrutura do projeto
+## Repository structure
 
-```
+```text
 .
-├── main.tf                             # VPC, EC2, S3, RDS, Security Groups
-├── variables.tf                        # Definição de variáveis
-├── outputs.tf                          # IP da EC2, endpoint RDS, nome do S3
-├── terraform.tfvars.example            # Template de variáveis
-├── .gitignore                          # Exclui tfstate, tfvars, inventory.ini
+├── main.tf                      # VPC, EC2, RDS, S3 and security groups
+├── variables.tf                 # Input variables
+├── outputs.tf                   # EC2 IP, RDS endpoint and S3 bucket
+├── terraform.tfvars.example     # Example variables
+├── .gitignore                    # Local state, variables and inventory exclusions
 └── ansible/
-    ├── playbook.yml                    # Playbook principal
-    ├── inventory.ini.example           # Template de inventário
+    ├── playbook.yml              # Main playbook
+    ├── inventory.ini.example     # Example inventory
     ├── group_vars/
-    │   └── all.yml                     # Variáveis globais
+    │   └── all.yml               # Global variables
     └── roles/
-        ├── common/tasks/main.yml       # Pacotes + AWS CLI
-        ├── docker/tasks/main.yml       # Docker CE
+        ├── common/tasks/main.yml
+        ├── docker/tasks/main.yml
         ├── nginx/
-        │   ├── tasks/main.yml          # Nginx + página de boas-vindas
-        │   └── handlers/main.yml       # Handler restart
-        └── s3_notify/tasks/main.yml    # Envia log de deploy para o S3
+        │   ├── tasks/main.yml
+        │   └── handlers/main.yml
+        └── s3_notify/tasks/main.yml
 ```
 
-## Tecnologias
+## Technology stack
 
-- **Terraform** — IaC para provisionar recursos na AWS (`hashicorp/aws ~> 5.0`)
-- **Ansible** — Configuration Management com 4 roles
-- **AWS EC2** — Instância Ubuntu 22.04 LTS (t3.micro)
-- **AWS S3** — Bucket privado e versionado para assets e logs
-- **AWS RDS** — PostgreSQL 16 em subnet privada (db.t3.micro)
-- **Docker** + **Nginx** — Configurados via Ansible
+- Terraform (AWS provider ~> 5.0)
+- Ansible
+- Amazon VPC, EC2, RDS PostgreSQL 16 and S3
+- Ubuntu 22.04 LTS
+- Docker CE, Nginx and AWS CLI
 
-## Segurança
+## Security and scope
 
-- Credenciais AWS, IPs e senhas **nunca** são commitados (ver `.gitignore`)
-- O RDS fica em subnet **privada** — acessível apenas pela EC2 via Security Group
-- O S3 bucket tem **acesso público bloqueado** por padrão
-- Em produção, use [remote state](https://developer.hashicorp.com/terraform/language/state/remote) com S3 + DynamoDB para lock
+- Keep credentials, database passwords, SSH private keys, actual IPs and Terraform state out of Git. For production, use an encrypted remote state backend with appropriate state locking and access controls.
+- RDS uses private subnets and permits database access from the EC2 security group only. S3 blocks public access.
+- Restrict SSH ingress and review IAM permissions before any public deployment.
+- This is a learning lab, not a production-ready reference architecture. The documentation describes the repository configuration; a current cloud deployment is not claimed.
